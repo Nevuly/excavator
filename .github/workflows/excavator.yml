@@ -61,55 +61,6 @@ jobs:
           git clone https://github.com/Nevuly/WSL2-Linux-Kernel-Rolling.git --depth 1 -b ${{ inputs.tag_name }} linux
           fi
 
-      - name: Check Kernel Informations
-        id: check-kernel-informations
-        run: |
-          if [ ${{ inputs.build_type }} == "stable-emus" ]; then
-          IFS=- read -r var1 var2 var3 version var4 <<< ${{ inputs.tag_name }}
-          elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
-          IFS=- read -r var1 var2 var3 version var4 phase <<< ${{ inputs.tag_name }}
-          echo "KERNEL_LTS_EMPUS_PHASE=$phase" >> $GITHUB_OUTPUT
-          if [[ $phase =~ ^[0-9]+\.[0-9]+$ ]]; then
-          echo "KERNEL_LTS_EMPUS_OOB=true" >> $GITHUB_OUTPUT
-          else
-          echo "KERNEL_LTS_EMPUS_OOB=false" >> $GITHUB_OUTPUT
-          fi
-          elif [ ${{ inputs.build_type }} == "exp" ]; then
-          IFS=- read -r var1 var2 var3 phase version <<< ${{ inputs.tag_name }}
-          echo "KERNEL_EXP_PHASE=$phase" >> $GITHUB_OUTPUT
-          else
-          IFS=- read -r var1 var2 var3 version <<< ${{ inputs.tag_name }}
-          fi
-          echo "KERNEL_VERSION=$version" >> $GITHUB_OUTPUT
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "arm64" ]; then
-          if [ ${{ inputs.build_type }} == "stable-emus" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-STABLE-EMUS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "lts" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-LTS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-LTS-EMPUS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "exp" ] || [ ${{ inputs.build_type }} == "exp-rc" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-EXP" >> $GITHUB_OUTPUT
-          else
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-STABLE" >> $GITHUB_OUTPUT
-          fi
-          else
-          if [ ${{ inputs.build_type }} == "stable-emus" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-RT-STABLE-EMUS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "lts" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-RT-LTS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-RT-LTS-EMPUS" >> $GITHUB_OUTPUT
-          elif [ ${{ inputs.build_type }} == "exp" ] || [ ${{ inputs.build_type }} == "exp-rc" ]; then
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-RT-EXP" >> $GITHUB_OUTPUT
-          else
-          echo "KERNEL_ADDON_DIR_NAME=$version-WSL2-RT-STABLE" >> $GITHUB_OUTPUT
-          fi
-          fi
-          echo "Kernel Version: $version"
-          echo "Kernel Channel: ${{ inputs.build_type }}"
-          echo "Kernel Architecture: ${{ matrix.arch }}"
-
       - name: Build WSL2 Kernel
         run: |
           cd linux
@@ -121,86 +72,46 @@ jobs:
           cp arch/arm64/boot/Image ../${{ matrix.image-name }}
           fi
 
+      - name: Check Kernel Informations
+        id: check-kernel-informations
+        run: |
+          cd linux
+          if [ ${{ inputs.build_type }} == "stable-emus" ]; then
+          IFS=- read -r var1 var2 var3 version var4 <<< ${{ inputs.tag_name }}
+          elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
+          IFS=- read -r var1 var2 var3 version var4 phase <<< ${{ inputs.tag_name }}
+          echo "KERNEL_LTS_EMPUS_PHASE=$phase" >> $GITHUB_OUTPUT
+          if [[ $phase =~ ^[0-9]+\.[0-9]+$ ]]; then
+          echo "KERNEL_LTS_EMPUS_TYPE=monthly" >> $GITHUB_OUTPUT
+          elif [[ $phase =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "KERNEL_LTS_EMPUS_TYPE=oob" >> $GITHUB_OUTPUT
+          else
+          echo "KERNEL_LTS_EMPUS_TYPE=phase" >> $GITHUB_OUTPUT
+          fi
+          elif [ ${{ inputs.build_type }} == "exp" ]; then
+          IFS=- read -r var1 var2 var3 phase version <<< ${{ inputs.tag_name }}
+          echo "KERNEL_EXP_PHASE=$phase" >> $GITHUB_OUTPUT
+          else
+          IFS=- read -r var1 var2 var3 version <<< ${{ inputs.tag_name }}
+          fi
+          echo "KERNEL_VERSION=$version" >> $GITHUB_OUTPUT
+          echo "KERNEL_ADDON_DIR_NAME=$(make -s kernelrelease)" >> $GITHUB_OUTPUT
+
       - name: Generate Kernel Modules
         run: |
           cd linux
-          mkdir -p ${{ matrix.image-name }}-addon_install && make modules_install INSTALL_MOD_PATH=${{ matrix.image-name }}-addon_install
-          rm -rf ${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/build
+          mkdir -p ${{ matrix.image-name }}-addon_artifacts
+          make INSTALL_MOD_PATH="$PWD/${{ matrix.image-name }}-addon_artifacts/modules" INSTALL_MOD_STRIP=1 modules_install
 
-      - name: Generate Kernel Headers and Documents
+      - name: Generate Kernel Headers
         run: |
           cd linux
-          export addon_path=${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/build
-          mkdir -p $addon_path
-          install -Dt "$addon_path" -m644 Makefile Module.symvers System.map vmlinux
-          install -Dt "$addon_path/kernel" -m644 kernel/Makefile
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
-          install -Dt "$addon_path/arch/x86" -m644 arch/x86/Makefile
-          else
-          install -Dt "$addon_path/arch/arm64" -m644 arch/arm64/Makefile
-          fi
-          cp -t "$addon_path" -a scripts
-          ln -srt "$addon_path" "$addon_path/scripts/gdb/vmlinux-gdb.py"
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
-          install -Dt "$addon_path/tools/objtool" tools/objtool/objtool
-          fi
-          install -Dt "$addon_path/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
-          cp -t "$addon_path" -a include
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
-          cp -t "$addon_path/arch/x86" -a arch/x86/include
-          install -Dt "$addon_path/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
-          else
-          cp -t "$addon_path/arch/arm64" -a arch/arm64/include
-          install -Dt "$addon_path/arch/arm64/kernel" -m644 arch/arm64/kernel/asm-offsets.s
-          mkdir -p "$addon_path/arch/arm"
-          cp -t "$addon_path/arch/arm" -a arch/arm/include
-          fi
-          install -Dt "$addon_path/drivers/md" -m644 drivers/md/*.h
-          install -Dt "$addon_path/net/mac80211" -m644 net/mac80211/*.h
-          install -Dt "$addon_path/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
-          install -Dt "$addon_path/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
-          install -Dt "$addon_path/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
-          install -Dt "$addon_path/drivers/media/tuners" -m644 drivers/media/tuners/*.h
-          install -Dt "$addon_path/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
-          find . -name 'Kconfig*' -exec install -Dm644 {} "$addon_path/{}" \;
-          export arch
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
-          for arch in "$addon_path"/arch/*/; do
-            [[ $arch = */x86/ ]] && continue
-            echo "Removing $(basename "$arch")"
-            rm -r "$arch"
-          done
-          else
-          for arch in "$addon_path"/arch/*/; do
-            [[ $arch = */arm64/ ]] && continue
-            echo "Removing $(basename "$arch")"
-            rm -r "$arch"
-          done
-          fi
-          rm -r $addon_path/Documentation
-          find -L "$addon_path" -type l -printf 'Removing %P\n' -delete
-          find -L "$addon_path" -type f -name '*.o' -printf 'Removing %P\n' -delete
-          export file
-          export STRIP_SHARED
-          export STRIP_STATIC
-          export STRIP_BINARIES
-          while read -rd '' $file; do
-            case "$(file -Sib "$file")" in
-              application/x-sharedlib\;*)
-                strip -v $STRIP_SHARED $file ;;
-              application/x-archive\;*)
-                strip -v $STRIP_STATIC $file ;;
-              application/x-executable\;*)
-                strip -v $STRIP_BINARIES $file ;;
-              application/x-pie-executable\;*)
-                strip -v $STRIP_SHARED $file ;;
-            esac
-          done < <(find "$addon_path" -type f -perm -u+x ! -name vmlinux -print0)
-          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
-          strip -v $STRIP_STATIC "$addon_path/vmlinux"
-          fi
-          cp -r Documentation $addon_path/Documentation
-          rm -rf ${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/build/${{ matrix.image-name }}-addon_install
+          make INSTALL_HDR_PATH="$PWD/${{ matrix.image-name }}-addon_artifacts/headers" headers_install
+
+      - name: Generate Kernel Perf
+        run: |
+          cd linux
+          make -C tools/perf NO_JEVENTS=1 NO_JVMTI=1 NO_LIBTRACEEVENT=1 install DESTDIR="$PWD/${{ matrix.image-name }}-addon_artifacts/perf" prefix=/
 
       - name: Download ZFS
         if: ${{ inputs.build_zfs }}
@@ -218,13 +129,13 @@ jobs:
       - name: Generate ZFS Kernel Module
         if: ${{ inputs.build_zfs }}
         run: |
-          mkdir -p linux/${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra
-          find zfs/module -name "*.ko" -exec cp {} linux/${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra \;
+          mkdir -p linux/${{ matrix.image-name }}-addon_artifacts/modules/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra
+          find zfs/module -name "*.ko" -exec cp {} linux/${{ matrix.image-name }}-addon_artifacts/modules/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra \;
 
       - name: Generate Kernel Addon Package
         run: |
           cd linux
-          sudo ../.github/scripts/gen_modules_vhdx.sh "$PWD/${{ matrix.image-name }}-addon_install/" "${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}" ${{ matrix.image-name }}-addon.vhdx
+          sudo ../.github/scripts/gen_artifacts_vhdx.sh "$PWD/${{ matrix.image-name }}-addon_artifacts/modules" "$PWD/${{ matrix.image-name }}-addon_artifacts/headers" "$PWD/${{ matrix.image-name }}-addon_artifacts/perf" "${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}" ${{ matrix.image-name }}-addon.vhdx
           7z a -mx=9 ${{ matrix.image-name }}-addon.vhdx.7z ${{ matrix.image-name }}-addon.vhdx > /dev/null
           mv ${{ matrix.image-name }}-addon.vhdx ../
           mv ${{ matrix.image-name }}-addon.vhdx.7z ../
@@ -277,7 +188,9 @@ jobs:
             elif [ ${{ inputs.build_type }} == "lts" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Build (${{ matrix.arch }})"
             elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
-            if [ ${{ steps.check-kernel-informations.outputs.KERNEL_LTS_EMPUS_OOB }} == "true" ]; then
+            if [ ${{ steps.check-kernel-informations.outputs.KERNEL_LTS_EMPUS_TYPE }} == "monthly" ]; then
+            echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build [**MONTLY**] (${{ matrix.arch }})"
+            elif [ ${{ steps.check-kernel-informations.outputs.KERNEL_LTS_EMPUS_TYPE }} == "oob" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build [**OOB**] (${{ matrix.arch }})"
             else
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build (${{ matrix.arch }})"
