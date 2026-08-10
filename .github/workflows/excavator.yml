@@ -111,7 +111,7 @@ jobs:
       - name: Generate Kernel Perf
         run: |
           cd linux
-          make -C tools/perf NO_JEVENTS=1 NO_JVMTI=1 NO_LIBTRACEEVENT=1 install DESTDIR="$PWD/${{ matrix.image-name }}-addon_artifacts/perf" prefix=/
+          make -C tools/perf NO_JEVENTS=1 NO_JVMTI=1 NO_LIBTRACEEVENT=1 WERROR=0 install DESTDIR="$PWD/${{ matrix.image-name }}-addon_artifacts/perf" prefix=/
 
       - name: Download ZFS
         if: ${{ inputs.build_zfs }}
