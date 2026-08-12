@@ -100,18 +100,88 @@ jobs:
       - name: Generate Kernel Modules
         run: |
           cd linux
-          mkdir -p ${{ matrix.image-name }}-addon_artifacts
-          make INSTALL_MOD_PATH="$PWD/${{ matrix.image-name }}-addon_artifacts/modules" INSTALL_MOD_STRIP=1 modules_install
+          export module_path=${{ matrix.image-name }}-addon_install
+          mkdir -p $module_path
+          make INSTALL_MOD_PATH=$module_path INSTALL_MOD_STRIP=1 modules_install
+          rm -rf $module_path/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/build
 
-      - name: Generate Kernel Headers
+      - name: Generate Kernel Headers/Documents/Perf
         run: |
           cd linux
-          make INSTALL_HDR_PATH="$PWD/${{ matrix.image-name }}-addon_artifacts/headers" headers_install
-
-      - name: Generate Kernel Perf
-        run: |
-          cd linux
-          make -C tools/perf NO_JEVENTS=1 NO_JVMTI=1 NO_LIBTRACEEVENT=1 WERROR=0 install DESTDIR="$PWD/${{ matrix.image-name }}-addon_artifacts/perf" prefix=/
+          export header_path=${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/build
+          mkdir -p $header_path
+          install -Dt "$header_path" -m644 Makefile Module.symvers System.map vmlinux
+          install -Dt "$header_path/kernel" -m644 kernel/Makefile
+          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
+          install -Dt "$header_path/arch/x86" -m644 arch/x86/Makefile
+          else
+          install -Dt "$header_path/arch/arm64" -m644 arch/arm64/Makefile
+          fi
+          cp -t "$header_path" -a scripts
+          ln -srt "$header_path" "$header_path/scripts/gdb/vmlinux-gdb.py"
+          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
+          install -Dt "$header_path/tools/objtool" tools/objtool/objtool
+          fi
+          install -Dt "$header_path/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+          cp -t "$header_path" -a include
+          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
+          cp -t "$header_path/arch/x86" -a arch/x86/include
+          install -Dt "$header_path/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+          else
+          cp -t "$header_path/arch/arm64" -a arch/arm64/include
+          install -Dt "$header_path/arch/arm64/kernel" -m644 arch/arm64/kernel/asm-offsets.s
+          mkdir -p "$header_path/arch/arm"
+          cp -t "$header_path/arch/arm" -a arch/arm/include
+          fi
+          install -Dt "$header_path/drivers/md" -m644 drivers/md/*.h
+          install -Dt "$header_path/net/mac80211" -m644 net/mac80211/*.h
+          install -Dt "$header_path/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+          install -Dt "$header_path/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+          install -Dt "$header_path/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+          install -Dt "$header_path/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+          install -Dt "$header_path/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
+          find . -name 'Kconfig*' -exec install -Dm644 {} "$header_path/{}" \;
+          export arch
+          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
+          for arch in "$header_path"/arch/*/; do
+            [[ $arch = */x86/ ]] && continue
+            echo "Removing $(basename "$arch")"
+            rm -r "$arch"
+          done
+          else
+          for arch in "$header_path"/arch/*/; do
+            [[ $arch = */arm64/ ]] && continue
+            echo "Removing $(basename "$arch")"
+            rm -r "$arch"
+          done
+          fi
+          rm -r $header_path/Documentation
+          find -L "$header_path" -type l -printf 'Removing %P\n' -delete
+          find -L "$header_path" -type f -name '*.o' -printf 'Removing %P\n' -delete
+          export file
+          export STRIP_SHARED
+          export STRIP_STATIC
+          export STRIP_BINARIES
+          while read -rd '' $file; do
+            case "$(file -Sib "$file")" in
+              application/x-sharedlib\;*)
+                strip -v $STRIP_SHARED $file ;;
+              application/x-archive\;*)
+                strip -v $STRIP_STATIC $file ;;
+              application/x-executable\;*)
+                strip -v $STRIP_BINARIES $file ;;
+              application/x-pie-executable\;*)
+                strip -v $STRIP_SHARED $file ;;
+            esac
+          done < <(find "$header_path" -type f -perm -u+x ! -name vmlinux -print0)
+          if [ ${{ matrix.arch }} == "x86" ] || [ ${{ matrix.arch }} == "x86-rt" ]; then
+          strip -v $STRIP_STATIC "$header_path/vmlinux"
+          fi
+          cp -r Documentation $header_path/Documentation
+          rm -rf $header_path/${{ matrix.image-name }}-addon_install
+          export perf_path=${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/perf
+          mkdir -p $perf_path
+          make -C tools/perf NO_JEVENTS=1 NO_JVMTI=1 NO_LIBTRACEEVENT=1 WERROR=0 install DESTDIR="$PWD/$perf_path" prefix=/
 
       - name: Download ZFS
         if: ${{ inputs.build_zfs }}
@@ -129,13 +199,13 @@ jobs:
       - name: Generate ZFS Kernel Module
         if: ${{ inputs.build_zfs }}
         run: |
-          mkdir -p linux/${{ matrix.image-name }}-addon_artifacts/modules/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra
-          find zfs/module -name "*.ko" -exec cp {} linux/${{ matrix.image-name }}-addon_artifacts/modules/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra \;
+          mkdir -p linux/${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra
+          find zfs/module -name "*.ko" -exec cp {} linux/${{ matrix.image-name }}-addon_install/lib/modules/${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}/extra \;
 
       - name: Generate Kernel Addon Package
         run: |
           cd linux
-          sudo ../.github/scripts/gen_artifacts_vhdx.sh "$PWD/${{ matrix.image-name }}-addon_artifacts/modules" "$PWD/${{ matrix.image-name }}-addon_artifacts/headers" "$PWD/${{ matrix.image-name }}-addon_artifacts/perf" "${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}" ${{ matrix.image-name }}-addon.vhdx
+          sudo ../.github/scripts/gen_modules_vhdx.sh "$PWD/${{ matrix.image-name }}-addon_install/" "${{ steps.check-kernel-informations.outputs.KERNEL_ADDON_DIR_NAME }}" ${{ matrix.image-name }}-addon.vhdx
           7z a -mx=9 ${{ matrix.image-name }}-addon.vhdx.7z ${{ matrix.image-name }}-addon.vhdx > /dev/null
           mv ${{ matrix.image-name }}-addon.vhdx ../
           mv ${{ matrix.image-name }}-addon.vhdx.7z ../
