@@ -246,7 +246,6 @@ jobs:
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Build (${{ matrix.arch }})"
             elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build (${{ matrix.arch }})"
-            fi
             elif [ ${{ inputs.build_type }} == "exp" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} Experimental Build (${{ matrix.arch }})"
             elif [ ${{ inputs.build_type }} == "exp-rc" ]; then
