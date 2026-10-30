@@ -81,16 +81,6 @@ jobs:
           elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
           IFS=- read -r var1 var2 var3 version var4 phase <<< ${{ inputs.tag_name }}
           echo "KERNEL_LTS_EMPUS_PHASE=$phase" >> $GITHUB_OUTPUT
-          if [[ $phase =~ ^[0-9]+\.[0-9]+$ ]]; then
-          echo "KERNEL_LTS_EMPUS_TYPE=monthly" >> $GITHUB_OUTPUT
-          elif [[ $phase =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "KERNEL_LTS_EMPUS_TYPE=oob" >> $GITHUB_OUTPUT
-          else
-          echo "KERNEL_LTS_EMPUS_TYPE=phase" >> $GITHUB_OUTPUT
-          fi
-          elif [ ${{ inputs.build_type }} == "exp" ]; then
-          IFS=- read -r var1 var2 var3 phase version <<< ${{ inputs.tag_name }}
-          echo "KERNEL_EXP_PHASE=$phase" >> $GITHUB_OUTPUT
           else
           IFS=- read -r var1 var2 var3 version <<< ${{ inputs.tag_name }}
           fi
@@ -255,17 +245,12 @@ jobs:
             elif [ ${{ inputs.build_type }} == "lts" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Build (${{ matrix.arch }})"
             elif [ ${{ inputs.build_type }} == "lts-empus" ]; then
-            if [ ${{ steps.check-kernel-informations.outputs.KERNEL_LTS_EMPUS_TYPE }} == "monthly" ]; then
-            echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build [**MONTLY**] (${{ matrix.arch }})"
-            elif [ ${{ steps.check-kernel-informations.outputs.KERNEL_LTS_EMPUS_TYPE }} == "oob" ]; then
-            echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build [**OOB**] (${{ matrix.arch }})"
-            else
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} LTS Extended Maintenance Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EMPUS_PHASE }} Update Build (${{ matrix.arch }})"
             fi
             elif [ ${{ inputs.build_type }} == "exp" ]; then
-            echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} Experimental Phase ${{ steps.check-kernel-informations.outputs.KERNEL_EXP_PHASE }} Build (${{ matrix.arch }})"
-            elif [ ${{ inputs.build_type }} == "exp-rc" ]; then
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} Experimental Build (${{ matrix.arch }})"
+            elif [ ${{ inputs.build_type }} == "exp-rc" ]; then
+            echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} Release Candidate Build (${{ matrix.arch }})"
             else
             echo "## ${{ steps.check-kernel-informations.outputs.KERNEL_VERSION }} Stable Build (${{ matrix.arch }})"
             fi
